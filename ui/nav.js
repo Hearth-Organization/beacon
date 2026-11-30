@@ -8,6 +8,7 @@
 const stack = [];
 let focused = null;
 let buttonsDown = [];
+let padUntil = 0;          // the pointer doesn't move focus until then (the controller was just used)
 let axisHeld = null;
 let axisNext = 0;
 let usingPad = false;
@@ -134,7 +135,12 @@ window.addEventListener("keydown", (e) => {
 });
 
 // Mouse/touch: hovering moves focus too, so the two never disagree.
+// Only a real move of the mouse counts, and not right after the controller was used: in Desktop Mode the controller
+// helper moved the pointer with the same stick Beacon reads, and focus jumped between the button under the pointer and
+// the one the stick picked (the owner, Nov 29, on the Legion: "jumping between options real fast and getting stuck").
 document.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "mouse" && !e.movementX && !e.movementY) return;
+  if (performance.now() < padUntil) return;
   setPad(false);
   const el = e.target.closest?.(".nav");
   if (el && el !== focused && topLayer().contains(el)) focus(el);
@@ -152,6 +158,9 @@ function poll(t) {
     if (Math.abs(p.axes[0] || 0) > Math.abs(ax)) ax = p.axes[0];
     if (Math.abs(p.axes[1] || 0) > Math.abs(ay)) ay = p.axes[1];
   }
+  // Another window in front: its controller, not Beacon's (no presses or held directions pile up behind it).
+  if (!document.hasFocus()) { buttonsDown = [...pressed]; axisHeld = null; requestAnimationFrame(poll); return; }
+  if (pressed.size || Math.abs(ax) > 0.3 || Math.abs(ay) > 0.3) padUntil = t + 600;
   const now = [...pressed];
   const fresh = now.filter((b) => !buttonsDown.includes(b));
   if (fresh.length) setPad(true);

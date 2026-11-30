@@ -6,6 +6,7 @@ Comment=Play BFME, Age of the Ring, LOTR: Conquest and other classic strategy ga
 Exec=beacon-app %U
 Icon=beacon-app
 StartupWMClass=beacon-app
+X-Hearth-Controller=true
 Terminal=false
 Categories=Game;StrategyGame;
 Keywords=bfme;middle-earth;rotwk;aotr;conquest;lotr;universe at war;exigo;rise of legends;galactic battlegrounds;wine;proton;
