@@ -249,6 +249,7 @@ function render() {
   if (openSheet === "pick") renderPickSheet();
   if (openSheet === "tools") renderToolsSheet();
   if (openSheet === "tool") renderToolSheet();
+  if (tvOn()) renderTv();
 }
 
 // ---------------------------------------------------------------- actions
@@ -2040,7 +2041,154 @@ function onToolsProgress({ pct, text }) {
 
 // ---------------------------------------------------------------- wiring
 
+// ---------------------------------------------------------------- the controller view (Hearth OS's board 34-beacon)
+// Games, Mods, Multiplayer and Settings in the look every Hearth app has with a controller. It comes by itself when a
+// controller is used and goes with the mouse, touch or keys; the sheets (a game's settings, the catalog, the
+// workshop…) still open over it as they do now. ?tv=1 keeps it (pictures).
+const TV_FIXED = /[?&]tv=1/.test(location.search);
+const TV_PAGES = ["Games", "Mods", "Multiplayer", "Settings"];
+let tvPage = Number(new URLSearchParams(location.search).get("tvpage") || 0) % 4;
+const TV_COLORS = { bfme1: ["#7a5a2a", "#2c2014"], bfme2: ["#4f6a3a", "#1e2a16"], rotwk: ["#3d5a7a", "#172333"], aotr: ["#7a3326", "#2a1210"],
+  conquest: ["#4a4a6e", "#1c1c30"], uaw: ["#2f7064", "#13302a"], exigo: ["#5e3f7a", "#24172f"], rol: ["#7a6a2a", "#2e2812"], swgb: ["#5a5f70", "#22252e"] };
+function tvOn() { return document.body.classList.contains("tv"); }
+function tvSet(on) {
+  if (TV_FIXED) on = true;
+  if (tvOn() === on) return;
+  document.body.classList.toggle("tv", on);
+  $("#tv").hidden = !on;
+  if (on) { renderTv(); requestAnimationFrame(() => nav.refocus(tvPage ? ".tvb-body .nav" : ".tvb-card.sel")); }
+  else { render(); nav.refocus(`.game-row[data-index="${sel}"]`); }
+}
+function tvShortcut(b) {
+  const g = game();
+  if (b === "lb" || b === "rb") {
+    tvPage = (tvPage + (b === "rb" ? 1 : -1) + 4) % 4;
+    if (tvPage === 1 && !g.add && !g.custom) loadMods(g.id).then(renderTv).catch(() => {});
+        renderTv(); nav.refocus(tvPage ? ".tvb-body .nav" : ".tvb-card.sel");
+  } else if (b === "x") { tvPage = 1; if (!g.add && !g.custom) loadMods(g.id).then(renderTv).catch(() => {}); renderTv(); nav.refocus(".tvb-body .nav"); }
+  else if (b === "y") { tvPage = 2; renderTv(); nav.refocus(".tvb-body .nav"); }
+  else if (b === "start") play();
+  else if (b === "select") { try { window.__TAURI__?.window?.getCurrentWindow?.().close(); } catch (e) { /* its own close button */ } }
+}
+const tvState = (g) => {
+  if (g.add) return "add one by hand";
+  if (g.custom) return "Other games";
+  if (isRunning(g.id)) return "running";
+  if (!g.installed) return "not installed";
+  return `${g.selected_mod ? `${modName(g)} · ` : ""}${g.ready ? "ready" : "needs attention"}`;
+};
+const tvRow = (key, name, value, extra = "") => `<button class="nav tvb-row" data-key="${esc(key)}"${extra}><span class="n">${esc(name)}</span><span class="v">${value}</span></button>`;
+function tvGamesPage(g) {
+  const cards = items().map((x, i) => {
+    const [c1, c2] = TV_COLORS[x.id] || ["#4a4038", "#1f1a15"];
+    const t = x.title.replace(/^The Lord of the Rings: /, "").replace(/^The Battle for Middle-earth/, "Battle for Middle-earth").replace(/^Star Wars: /, "");
+    return `<button class="nav tvb-card${i === sel ? " sel" : ""}" data-key="tvg:${esc(x.id)}" data-tvi="${i}" style="--c1:${c1};--c2:${c2}">${x.custom && x.icon_url ? `<img src="${esc(x.icon_url)}" alt="">` : ""}<span class="w"><b>${esc(t)}</b><small>${esc(tvState(x))}</small></span></button>`;
+  }).join("");
+  let side;
+  if (g.add) side = `<h3 class="tvb-cap">Add a game</h3><p class="tvb-text">Any Windows game on this PC: Beacon runs it with Wine or Proton, like its own.</p><div class="tvb-btns"><button class="nav tvb-btn primary" data-key="tv-play"><i>A</i>Add a game</button></div>`;
+  else {
+    const rows = [];
+    if (!g.custom && g.installed) rows.push(tvRow("tv-mod", "Mod", `${esc(modName(g))} ◀ ▶`, " data-cycle"));
+    if (isSage(g) && g.installed) rows.push(tvRow("tv-screen", "Screen", `${esc(g.resolution ? resText(g.resolution).replace("x", "×") : "the game's own")}${g.windowed ? " · windowed" : ""} ◀ ▶`, " data-cycle"));
+    if (g.family === "bfme") rows.push(tvRow("tv-online", "Online", g.id === "bfme1" ? "MordorWide · its guide" : snap.aio_launcher?.installed ? "BFME All-in-One launcher" : "Y: how to play online"));
+    else if (g.custom) rows.push(tvRow("tv-runner", "Runs with", esc(g.runner?.name || "Automatic")));
+    const issue = g.issues.find((i) => i.level === "error") || g.issues.find((i) => i.level === "warn");
+    const play = !g.installed ? (g.id === "aotr" ? "Install" : "Install or find it") : isRunning(g.id) ? "Running…" : "Play";
+    side = `<h3 class="tvb-cap">${esc(g.title.replace(/^The Lord of the Rings: /, ""))}</h3>${issue ? `<p class="tvb-text">${esc(issue.message)}</p>` : ""}${rows.join("")}
+      <div class="tvb-btns"><button class="nav tvb-btn primary" data-key="tv-play" ${g.installed && (!g.ready || isRunning(g.id)) ? "disabled" : ""}><i>A</i>${play}</button><button class="nav tvb-btn" data-key="tv-mods"><i>X</i>Mods</button></div>`;
+  }
+  return [`<div class="tvb-p"><h3 class="tvb-cap">Games</h3><div class="tvb-grid">${cards}</div></div>`, `<div class="tvb-p">${side}</div>`];
+}
+function tvModsPage(g) {
+  if (g.add || g.custom) return [`<div class="tvb-p"><h3 class="tvb-cap">Mods</h3><p class="tvb-text">${g.custom ? "This game's Wine tools are under its settings (X on Games, then A)." : "Pick a game on Games first."}</p></div>`, `<div class="tvb-p"></div>`];
+  const mods = modsCache[g.id];
+  const rows = [tvRow("tvm:vanilla", "Vanilla", !g.selected_mod ? '<span class="tick">USING</span>' : "the game as it shipped")]
+    .concat((mods || []).map((m) => tvRow(`tvm:${m.id}`, m.name, g.selected_mod === m.id ? '<span class="tick">USING</span>' : esc(m.kind === "launcher" ? "its own launcher" : "A uses it"))));
+  return [`<div class="tvb-p"><h3 class="tvb-cap">Mods · ${esc(g.short)}</h3>${mods ? rows.join("") : '<p class="tvb-text">Looking…</p>'}</div>`,
+    `<div class="tvb-p"><h3 class="tvb-cap">More mods</h3>${tvRow("tv-catalog", "Known mods and patches", "the catalog")}${WORKSHOP_GAMES.includes(g.id) ? tvRow("tv-workshop", "Workshop", "fan mods, maps, patches") : ""}${tvRow("tv-findmods", "Find mods on this PC", "")}</div>`];
+}
+function tvOnlinePage(g) {
+  const rows = [];
+  if (snap.games.some((x) => x.id === "bfme1")) rows.push(tvRow("tv-mordorwide", "Battle for Middle-earth on MordorWide", "community servers · the guide"));
+  const l = snap.aio_launcher || {};
+  rows.push(tvRow("tv-aio", "BFME All-in-One launcher", l.installed ? "patches, workshop, online · A opens it" : "A sets it up (the BFME Foundation's own download)"));
+  return [`<div class="tvb-p"><h3 class="tvb-cap">Multiplayer</h3>${rows.join("")}</div>`,
+    `<div class="tvb-p"><h3 class="tvb-cap">Playing online</h3><p class="tvb-text">The Battle for Middle-earth games play online through the community's servers: MordorWide for the first game, and the All-in-One launcher's online for II and The Rise of the Witch-king. Beacon sets them up; you sign in on their own pages.</p></div>`];
+}
+function tvSettingsPage() {
+  const def = snap.runners.find((r) => r.id === snap.default_runner), best = snap.runners.find((r) => r.id === snap.best_runner);
+  const rows = [tvRow("tv-scan", "Find installed games", "A looks again")];
+  if (!snap.native) rows.push(tvRow("tv-runner-all", "Runner for all games", `${esc(def ? def.name : `Automatic${best ? ` (${best.name})` : ""}`)} ◀ ▶`, " data-cycle"), tvRow("tv-tools", "Compatibility tools", "GE-Proton, UMU-Proton, Wine, DXVK…"));
+  rows.push(tvRow("tv-downloads", "Downloads", ""), tvRow("tv-launcher", "Everything else", "Beacon's settings"));
+  return [`<div class="tvb-p"><h3 class="tvb-cap">Settings</h3>${rows.join("")}</div>`, `<div class="tvb-p"><h3 class="tvb-cap">Beacon</h3><p class="tvb-text">Beacon ${esc(snap.version)}. Not affiliated with EA or the Tolkien Estate. Bring your own copy of the games.</p></div>`];
+}
+function renderTv() {
+  if (!snap) return;
+  const keep = nav.current()?.dataset.key;
+  const g = game();
+  $("#tv-tabs").innerHTML = `<span class="lbrb">LB</span>${TV_PAGES.map((n, i) => `<button class="${i === tvPage ? "on" : ""}" data-tvpage="${i}" tabindex="-1">${n}</button>`).join("")}<span class="lbrb">RB</span>`;
+  if (tvPage === 1 && !g.add && !g.custom && !modsCache[g.id]) loadMods(g.id).then(renderTv).catch(() => {});
+  const [left, right] = [tvGamesPage, tvModsPage, tvOnlinePage, tvSettingsPage][tvPage](g);
+  $("#tv-body").innerHTML = left + right;
+  const hints = [[["A", "Play"], ["X", "Mods"], ["Y", "Online"]], [["A", "Use it"]], [["A", "Open"]], [["A", "Choose"], ["◀ ▶", "Change"]]][tvPage];
+  $("#tv-foot").innerHTML = [...hints, ["B", "Back"]].map(([k, w]) => `<span><i>${k}</i>${w}</span>`).join("") + '<span><i>LB</i><i>RB</i>Pages</span><span class="sp"></span><span><i>⧉</i>Close</span>';
+  tvWire(g);
+  if (keep && !openSheet) nav.refocus(`#tv [data-key="${CSS.escape(keep)}"]`);
+}
+function tvWire(g) {
+  const body = $("#tv-body");
+  const on = (key, ev, fn) => body.querySelector(`[data-key="${CSS.escape(key)}"]`)?.addEventListener(ev, fn);
+  body.querySelectorAll("[data-tvi]").forEach((el) => {
+    const i = Number(el.dataset.tvi);
+    el.addEventListener("focus", () => { if (i !== sel) select(i); });
+    el.addEventListener("click", () => (sel === i ? play() : select(i)));
+  });
+  on("tv-play", "click", play);
+  on("tv-mods", "click", () => tvShortcut("x"));
+  on("tv-online", "click", () => tvShortcut("y"));
+  const cycleMod = (d) => {
+    const ids = [null, ...(modsCache[g.id] || []).map((m) => m.id)];
+    const next = ids[(ids.indexOf(g.selected_mod ?? null) + d + ids.length) % ids.length];
+    act(() => api.call("select_mod", { game: g.id, id: next }));
+  };
+  on("tv-mod", "cycle", (e) => cycleMod(e.detail));
+  on("tv-mod", "click", () => cycleMod(1));
+  const cycleScreen = (d) => {
+    const now = RESOLUTIONS.indexOf(resText(g.resolution));
+    const next = RESOLUTIONS[(now + d + RESOLUTIONS.length) % RESOLUTIONS.length];
+    saveDisplay({ resolution: next });
+  };
+  on("tv-screen", "cycle", (e) => cycleScreen(e.detail));
+  on("tv-screen", "click", () => openGameSheet());
+  body.querySelectorAll('[data-key^="tvm:"]').forEach((el) => el.addEventListener("click", () => {
+    const id = el.dataset.key.slice(4);
+    act(() => api.call("select_mod", { game: g.id, id: id === "vanilla" ? null : id }));
+  }));
+  on("tv-catalog", "click", openCatalog);
+  on("tv-workshop", "click", openWorkshop);
+  on("tv-findmods", "click", findMods);
+  on("tv-mordorwide", "click", () => act(() => api.call("open_url", { url: "https://mordorwi.de/howtoplay" }), "Opened the MordorWide guide"));
+  on("tv-aio", "click", () => (snap.aio_launcher?.installed ? openAioLauncher() : installAioLauncher()));
+  on("tv-scan", "click", scan);
+  const cycleRunner = (d) => {
+    const ids = [null, ...snap.runners.map((r) => r.id)];
+    const next = ids[(ids.indexOf(snap.default_runner) + d + ids.length) % ids.length];
+    act(() => api.call("set_runner", { game: null, runner: next }));
+  };
+  on("tv-runner-all", "cycle", (e) => cycleRunner(e.detail));
+  on("tv-runner-all", "click", () => cycleRunner(1));
+  on("tv-tools", "click", openToolsSheet);
+  on("tv-downloads", "click", openDownloads);
+  on("tv-launcher", "click", openLauncherSheet);
+  $("#tv-tabs").querySelectorAll("[data-tvpage]").forEach((t) => t.addEventListener("click", () => { tvPage = Number(t.dataset.tvpage); renderTv(); }));
+}
+if (TV_FIXED) setTimeout(() => tvSet(true), 0);
+
 nav.onBack(() => {
+  if (tvOn() && !openSheet && $("#overlay").hidden) {
+    if (tvPage) { tvPage = 0; renderTv(); nav.refocus(".tvb-card.sel"); }
+    return;
+  }
   if (!$("#overlay").hidden) {
     if (!$("#overlay-ok").hidden) hideOverlay();
     return;
@@ -2050,6 +2198,7 @@ nav.onBack(() => {
 
 nav.onShortcut((b) => {
   if (!$("#overlay").hidden) return;
+  if (tvOn() && !openSheet) return tvShortcut(b);
   if (b === "lb" || b === "rb") {
     if (openSheet) return;
     select(sel + (b === "lb" ? -1 : 1));
@@ -2068,7 +2217,7 @@ nav.onShortcut((b) => {
   }
 });
 
-nav.onInputChange(renderHints);
+nav.onInputChange((v) => { renderHints(v); tvSet(v); });
 
 $("#btn-play").addEventListener("click", play);
 function openModsSheet() {

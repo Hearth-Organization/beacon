@@ -17,6 +17,14 @@
 
   <!-- Main layer: the game list on the left, the selected game on the right. -->
   <div class="layer" id="main-layer">
+    <!-- The controller view (Hearth OS's board docs/mockups/controller-views/34-beacon.png): on by itself when a
+         controller is used, back with the mouse, touch or keys; ?tv=1 keeps it (pictures). -->
+    <section class="tvb" id="tv" hidden>
+      <header class="tvb-head"><span class="tvb-mark">BE</span><span class="tvb-name"><b>Beacon</b><small>Battle for Middle-earth and the strategy classics, on Linux</small></span><span class="tvb-sp"></span><span class="tvb-tabs" id="tv-tabs"></span></header>
+      <div class="tvb-body" id="tv-body"></div>
+      <span class="tvb-credit"><b>Beacon</b> · the controller view · switches by itself when a controller is used · the mouse or touch switches back</span>
+      <footer class="tvb-foot" id="tv-foot"></footer>
+    </section>
     <aside class="library" aria-label="Games">
       <header class="library-top">
         <div class="brand">
